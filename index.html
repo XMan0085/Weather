@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SYD | Terminal Weather Board</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Bebas+Neue&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <div id="app" class="terminal-wrapper">
+      <!-- Top Industrial Header -->
+      <header class="industrial-header">
+        <div class="header-left">
+          <div class="screw"></div>
+          <span class="brand-text">SYDNEY INT // METEOROLOGICAL TERMINAL</span>
+        </div>
+        <div class="header-center">
+          <h1 class="board-title">GLOBAL WEATHER DEPARTURES</h1>
+        </div>
+        <div class="header-right">
+          <div class="system-status">SYS. ONLINE</div>
+          <div class="terminal-clock" id="main-clock">00:00:00</div>
+          <div class="screw"></div>
+        </div>
+      </header>
+
+      <!-- Search / Input Console -->
+      <div class="control-console">
+        <div class="console-label">>> ADD DESTINATION:</div>
+        <div class="search-wrapper">
+          <input type="text" id="location-search" placeholder="ENTER CITY CODE OR NAME..." autocomplete="off">
+          <div id="search-results" class="search-results"></div>
+        </div>
+      </div>
+
+      <!-- Main Solari Board (Global Hubs & Saved) -->
+      <div class="board-enclosure">
+        <div class="board-headers">
+          <div class="col col-time">LOCAL TIME</div>
+          <div class="col col-dest">DESTINATION</div>
+          <div class="col col-temp">TEMP</div>
+          <div class="col col-feels">FEELS</div>
+          <div class="col col-status">REMARKS</div>
+          <div class="col col-precip">PRECIP</div>
+          <div class="col col-wind">WIND</div>
+          <div class="col col-humidity">HUMID</div>
+          <div class="col col-aqi">AIR QUAL</div>
+        </div>
+        <div class="board-rows" id="board-container">
+          <!-- Rows will be injected here via JS -->
+          <div class="loading-row">LOADING TERMINAL DATA...</div>
+        </div>
+      </div>
+
+      <!-- Detailed Info Panel (CRT Style) -->
+      <div class="details-panel hidden" id="details-panel">
+        <div class="crt-overlay"></div>
+        <div class="panel-header">
+          <span class="panel-title">DESTINATION DATAFILE</span>
+          <button id="close-panel" class="close-btn">[X] CLOSE</button>
+        </div>
+        <div class="panel-content">
+          <div class="panel-top">
+            <div class="city-huge" id="detail-city">SYDNEY</div>
+            <div class="temp-huge" id="detail-temp">--°C</div>
+            <button id="bookmark-btn" class="action-btn">SAVE TO BOARD</button>
+          </div>
+          
+          <div class="data-grid">
+            <div class="data-box">
+              <span class="data-label">FEELS LIKE</span>
+              <span class="data-val" id="detail-feels">--°C</span>
+            </div>
+            <div class="data-box">
+              <span class="data-label">WIND SPD</span>
+              <span class="data-val" id="detail-wind">-- KM/H</span>
+            </div>
+            <div class="data-box">
+              <span class="data-label">HUMIDITY</span>
+              <span class="data-val" id="detail-humidity">--%</span>
+            </div>
+            <div class="data-box">
+              <span class="data-label">VISIBILITY</span>
+              <span class="data-val" id="detail-vis">-- KM</span>
+            </div>
+          </div>
+
+          <div class="forecast-section">
+            <div class="section-title">24-HOUR MANIFEST</div>
+            <div class="hourly-list" id="detail-hourly">
+              <!-- JS injected -->
+            </div>
+          </div>
+
+          <div class="forecast-section">
+            <div class="section-title">7-DAY OUTLOOK</div>
+            <div class="daily-list" id="detail-daily">
+              <!-- JS injected -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>
