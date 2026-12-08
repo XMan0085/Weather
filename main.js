@@ -4,6 +4,9 @@ import './style.css'
 let terminalClockInterval = null;
 let boardDataCache = {};
 let currentSelectedCity = null;
+let searchRequestId = 0;
+let detailRequestId = 0;
+let unitSystem = localStorage.getItem('terminal_unit_system') === 'imperial' ? 'imperial' : 'metric';
 
 // API Endpoints
 const GEOCODING_API = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -20,7 +23,19 @@ const defaultHubs = [
 ];
 
 let hasInitialized = localStorage.getItem('terminal_initialized');
-let savedLocations = JSON.parse(localStorage.getItem('terminal_saved_locations')) || [];
+let savedLocations = loadSavedLocations();
+
+function loadSavedLocations() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('terminal_saved_locations') || '[]');
+    return Array.isArray(parsed) ? parsed.filter(loc =>
+      loc && Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lon)) && loc.name
+    ) : [];
+  } catch (error) {
+    console.warn('Ignoring malformed saved locations.', error);
+    return [];
+  }
+}
 
 if (!hasInitialized) {
   savedLocations = defaultHubs;
@@ -46,6 +61,22 @@ function getWeatherConditionShort(code) {
     80: 'SHOWERS', 81: 'SHOWERS', 82: 'V SHOWERS', 95: 'STORM', 96: 'HAIL', 99: 'HVY HAIL'
   };
   return codes[code] || 'UNKNOWN';
+}
+
+function convertTemperature(celsius) {
+  return unitSystem === 'imperial' ? Math.round((celsius * 9 / 5) + 32) : Math.round(celsius);
+}
+
+function temperatureUnit() {
+  return unitSystem === 'imperial' ? 'F' : 'C';
+}
+
+function convertWind(kmh) {
+  return unitSystem === 'imperial' ? Math.round(kmh * 0.621371) : Math.round(kmh);
+}
+
+function windUnit() {
+  return unitSystem === 'imperial' ? 'MPH' : 'KMH';
 }
 
 function getAQIStatusShort(aqi) {
@@ -76,7 +107,13 @@ function createFlapWord(text, minLength, colorClass = '') {
 
   let html = `${wrapperStart}<div class="flap-word" ${styleAttr}>`;
   for (let i = 0; i < length; i++) {
-    const char = str[i];
+    const char = str[i].replace(/[&<>"']/g, escapedChar => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#039;'
+    })[escapedChar]);
     if (char === ' ') {
       html += `<div class="flap-char blank"></div>`;
     } else {
@@ -93,6 +130,12 @@ async function init() {
   await refreshBoard();
 
   searchInput.addEventListener('input', debounce(handleSearch, 500));
+  searchInput.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      searchResults.classList.remove('active');
+      searchInput.value = '';
+    }
+  });
   document.addEventListener('click', (e) => {
     if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
       searchResults.classList.remove('active');
@@ -104,6 +147,28 @@ async function init() {
   });
 
   bookmarkBtn.addEventListener('click', toggleBookmark);
+
+  const unitToggle = document.getElementById('unit-toggle');
+  const refreshBoard = document.getElementById('refresh-board');
+  updateUnitButton(unitToggle);
+  unitToggle.addEventListener('click', () => {
+    unitSystem = unitSystem === 'metric' ? 'imperial' : 'metric';
+    localStorage.setItem('terminal_unit_system', unitSystem);
+    updateUnitButton(unitToggle);
+    refreshBoardData();
+  });
+  refreshBoard.addEventListener('click', refreshBoardData);
+}
+
+function updateUnitButton(button) {
+  button.textContent = unitSystem === 'metric' ? '°C / KMH' : '°F / MPH';
+}
+
+function refreshBoardData() {
+  refreshBoard();
+  if (currentSelectedCity && !detailsPanel.classList.contains('hidden')) {
+    openDetailsPanel(currentSelectedCity);
+  }
 }
 
 // Terminal Clock
@@ -180,25 +245,29 @@ async function refreshBoard() {
 
 async function fetchRowData(loc, rowElement) {
   try {
-    const [weatherRes, aqiRes] = await Promise.all([
+    const [weatherResult, aqiResult] = await Promise.allSettled([
       fetch(`${WEATHER_API}?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m&daily=precipitation_probability_max&timezone=${loc.tz === 'auto' ? 'auto' : encodeURIComponent(loc.tz)}`),
       fetch(`${AQI_API}?latitude=${loc.lat}&longitude=${loc.lon}&current=us_aqi`)
     ]);
-
-    if (!weatherRes.ok || !aqiRes.ok) {
+    const weatherRes = weatherResult.status === 'fulfilled' ? weatherResult.value : null;
+    if (!weatherRes || !weatherRes.ok) {
       throw new Error('API Rate Limit or Network Error');
     }
     
     const weatherData = await weatherRes.json();
-    const aqiData = await aqiRes.json();
+    const aqiRes = aqiResult.status === 'fulfilled' ? aqiResult.value : null;
+    let aqi = { text: 'N/A', class: '' };
+    if (aqiRes && aqiRes.ok) {
+      const aqiData = await aqiRes.json();
+      aqi = aqiData.current ? getAQIStatusShort(aqiData.current.us_aqi) : aqi;
+    }
     
-    const temp = Math.round(weatherData.current.temperature_2m);
-    const feels = Math.round(weatherData.current.apparent_temperature);
+    const temp = convertTemperature(weatherData.current.temperature_2m);
+    const feels = convertTemperature(weatherData.current.apparent_temperature);
     const cond = getWeatherConditionShort(weatherData.current.weather_code);
-    const wind = Math.round(weatherData.current.wind_speed_10m);
+    const wind = convertWind(weatherData.current.wind_speed_10m);
     const humid = Math.round(weatherData.current.relative_humidity_2m);
     const precip = weatherData.daily && weatherData.daily.precipitation_probability_max ? weatherData.daily.precipitation_probability_max[0] : 0;
-    const aqi = aqiData.current ? getAQIStatusShort(aqiData.current.us_aqi) : {text:'N/A', class:''};
     
     const resolvedTz = weatherData.timezone || loc.tz;
     rowElement.dataset.tz = resolvedTz;
@@ -214,11 +283,11 @@ async function fetchRowData(loc, rowElement) {
     rowElement.innerHTML = `
       <div class="col-time" data-current-time="${localTime}">${createFlapWord(localTime, 5)}</div>
       <div class="col-dest">${createFlapWord(loc.name, 15)}</div>
-      <div class="col-temp">${createFlapWord(`${temp}C`, 4)}</div>
-      <div class="col-feels">${createFlapWord(`${feels}C`, 4)}</div>
+      <div class="col-temp">${createFlapWord(`${temp}${temperatureUnit()}`, 4)}</div>
+      <div class="col-feels">${createFlapWord(`${feels}${temperatureUnit()}`, 4)}</div>
       <div class="col-status">${createFlapWord(cond, 12)}</div>
       <div class="col-precip">${createFlapWord(`${precip}%`, 4)}</div>
-      <div class="col-wind">${createFlapWord(`${wind} KMH`, 7)}</div>
+      <div class="col-wind">${createFlapWord(`${wind} ${windUnit()}`, 7)}</div>
       <div class="col-humidity">${createFlapWord(`${humid}%`, 4)}</div>
       <div class="col-aqi">${createFlapWord(aqi.text, 9, aqi.class)}</div>
     `;
@@ -240,6 +309,7 @@ async function fetchRowData(loc, rowElement) {
 
 // Details Panel Logic
 async function openDetailsPanel(loc) {
+  const requestId = ++detailRequestId;
   currentSelectedCity = loc;
   detailsPanel.classList.remove('hidden');
   detailsPanel.scrollIntoView({ behavior: 'smooth' });
@@ -259,13 +329,17 @@ async function openDetailsPanel(loc) {
     const res = await fetch(url);
     if (!res.ok) throw new Error('API Rate Limit or Network Error');
     const data = await res.json();
+    if (requestId !== detailRequestId) return;
     
     // Top
-    document.getElementById('detail-temp').textContent = `${Math.round(data.current.temperature_2m)}°C`;
-    document.getElementById('detail-feels').textContent = `${Math.round(data.current.apparent_temperature)}°C`;
-    document.getElementById('detail-wind').textContent = `${Math.round(data.current.wind_speed_10m)} KM/H`;
+    document.getElementById('detail-temp').textContent = `${convertTemperature(data.current.temperature_2m)}°${temperatureUnit()}`;
+    document.getElementById('detail-feels').textContent = `${convertTemperature(data.current.apparent_temperature)}°${temperatureUnit()}`;
+    document.getElementById('detail-wind').textContent = `${convertWind(data.current.wind_speed_10m)} ${windUnit()}`;
     document.getElementById('detail-humidity').textContent = `${data.current.relative_humidity_2m}%`;
-    document.getElementById('detail-vis').textContent = `${(data.current.visibility / 1000).toFixed(1)} KM`;
+    const visibilityKm = Number(data.current.visibility) / 1000;
+    document.getElementById('detail-vis').textContent = unitSystem === 'imperial'
+      ? `${(visibilityKm * 0.621371).toFixed(1)} MI`
+      : `${visibilityKm.toFixed(1)} KM`;
 
     // Hourly (Next 12 hours)
     const hourlyCont = document.getElementById('detail-hourly');
@@ -276,14 +350,13 @@ async function openDetailsPanel(loc) {
 
     for (let i = sIdx; i < sIdx + 12; i++) {
       if (i >= data.hourly.time.length) break;
-      const t = new Date(data.hourly.time[i]);
-      const timeStr = i === sIdx ? 'NOW' : t.toLocaleTimeString('en-GB', { hour: '2-digit', minute:'2-digit' });
+      const timeStr = i === sIdx ? 'NOW' : data.hourly.time[i].slice(11, 16);
       const c = getWeatherConditionShort(data.hourly.weather_code[i]);
       
       hourlyCont.innerHTML += `
         <div class="forecast-item">
           <span class="fc-time">${timeStr}</span>
-          <span class="fc-temp">${Math.round(data.hourly.temperature_2m[i])}°</span>
+          <span class="fc-temp">${convertTemperature(data.hourly.temperature_2m[i])}°${temperatureUnit()}</span>
           <span class="fc-desc">${c}</span>
         </div>
       `;
@@ -293,27 +366,30 @@ async function openDetailsPanel(loc) {
     const dailyCont = document.getElementById('detail-daily');
     dailyCont.innerHTML = '';
     const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-    for (let i = 1; i <= 7; i++) {
-      const d = new Date(data.daily.time[i]);
-      const dName = i === 1 ? 'TMRW' : days[d.getDay()];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(`${data.daily.time[i]}T12:00:00`);
+      const dName = i === 0 ? 'TODAY' : i === 1 ? 'TMRW' : days[d.getDay()];
       const c = getWeatherConditionShort(data.daily.weather_code[i]);
       
       dailyCont.innerHTML += `
         <div class="forecast-item">
           <span class="fc-time">${dName}</span>
-          <span class="fc-temp">${Math.round(data.daily.temperature_2m_max[i])}°</span>
+          <span class="fc-temp">${convertTemperature(data.daily.temperature_2m_max[i])}°${temperatureUnit()}</span>
           <span class="fc-desc">${c}</span>
         </div>
       `;
     }
   } catch(e) {
+    if (requestId !== detailRequestId) return;
     document.getElementById('detail-hourly').innerHTML = 'SYSTEM ERROR - UNABLE TO FETCH DATAFILE';
+    document.getElementById('detail-daily').innerHTML = '';
   }
 }
 
 // Search Logic
 async function handleSearch(e) {
   const query = e.target.value.trim().toUpperCase();
+  const requestId = ++searchRequestId;
   if (query.length < 2) {
     searchResults.classList.remove('active');
     return;
@@ -321,13 +397,17 @@ async function handleSearch(e) {
   
   try {
     const res = await fetch(`${GEOCODING_API}?name=${encodeURIComponent(query)}&count=50&language=en&format=json`);
+    if (!res.ok) throw new Error('Location search unavailable');
     const data = await res.json();
+    if (requestId !== searchRequestId) return;
     
     if (data.results && data.results.length > 0) {
       searchResults.innerHTML = '';
       data.results.forEach(city => {
         const item = document.createElement('div');
         item.className = 'search-result-item';
+        item.setAttribute('role', 'button');
+        item.setAttribute('tabindex', '0');
         
         // Include admin1 (e.g. state or province) if available to help identify cities
         let locationName = city.name;
@@ -336,11 +416,13 @@ async function handleSearch(e) {
         
         item.textContent = `> ${locationName.toUpperCase()}`;
         
-        item.addEventListener('click', () => {
+        const selectLocation = () => {
           const loc = { lat: city.latitude, lon: city.longitude, name: city.name.toUpperCase(), country: (city.country || '').toUpperCase(), tz: city.timezone || 'auto' };
           
           // Autosave logic
-          const isSaved = savedLocations.find(s => s.name === loc.name);
+          const isSaved = savedLocations.find(s =>
+            Math.abs(Number(s.lat) - loc.lat) < 0.01 && Math.abs(Number(s.lon) - loc.lon) < 0.01
+          );
           if (!isSaved) {
             savedLocations.push(loc);
             saveBookmarks();
@@ -350,6 +432,13 @@ async function handleSearch(e) {
           openDetailsPanel(loc);
           searchResults.classList.remove('active');
           searchInput.value = '';
+        };
+        item.addEventListener('click', selectLocation);
+        item.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            selectLocation();
+          }
         });
         searchResults.appendChild(item);
       });
@@ -360,15 +449,25 @@ async function handleSearch(e) {
     }
   } catch (err) {
     console.error(err);
+    if (requestId === searchRequestId) {
+      searchResults.innerHTML = '<div class="search-result-item">SEARCH UNAVAILABLE</div>';
+      searchResults.classList.add('active');
+    }
   }
 }
 
 // Bookmarks
 function toggleBookmark() {
   if (!currentSelectedCity) return;
-  const isSaved = savedLocations.find(s => s.name === currentSelectedCity.name);
+  const isSaved = savedLocations.find(s =>
+    Math.abs(Number(s.lat) - currentSelectedCity.lat) < 0.01 &&
+    Math.abs(Number(s.lon) - currentSelectedCity.lon) < 0.01
+  );
   if (isSaved) {
-    savedLocations = savedLocations.filter(s => s.name !== currentSelectedCity.name);
+    savedLocations = savedLocations.filter(s =>
+      !(Math.abs(Number(s.lat) - currentSelectedCity.lat) < 0.01 &&
+        Math.abs(Number(s.lon) - currentSelectedCity.lon) < 0.01)
+    );
   } else {
     savedLocations.push(currentSelectedCity);
   }
@@ -379,7 +478,10 @@ function toggleBookmark() {
 
 function updateBookmarkBtnState() {
   if (!currentSelectedCity) return;
-  const isSaved = savedLocations.find(s => s.name === currentSelectedCity.name);
+  const isSaved = savedLocations.find(s =>
+    Math.abs(Number(s.lat) - currentSelectedCity.lat) < 0.01 &&
+    Math.abs(Number(s.lon) - currentSelectedCity.lon) < 0.01
+  );
   if (isSaved) {
     bookmarkBtn.textContent = 'REMOVE FROM BOARD';
     bookmarkBtn.classList.add('saved');

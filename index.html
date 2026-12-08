@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SYD | Terminal Weather Board</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -35,6 +35,10 @@
         <div class="search-wrapper">
           <input type="text" id="location-search" placeholder="ENTER CITY CODE OR NAME..." autocomplete="off">
           <div id="search-results" class="search-results"></div>
+        </div>
+        <div class="console-actions">
+          <button id="unit-toggle" class="console-btn" type="button" aria-label="Toggle temperature units">°C / KMH</button>
+          <button id="refresh-board" class="console-btn" type="button" aria-label="Refresh weather data">REFRESH</button>
         </div>
       </div>
 

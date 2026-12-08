@@ -20,6 +20,20 @@ This application transforms standard weather data into an immersive, skeuomorphi
 - **Command Console & Autosave:** Search for any city in the world using the terminal input. Selecting a city instantly "autosaves" it to your board so you never lose track of your destinations.
 - **Fully Customizable:** Easily remove default cities from the board with a single click in the CRT panel. Your board layout is saved locally in your browser.
 
+## ✅ Updates and Audit Improvements
+
+- Added **metric/imperial unit switching** for temperatures, wind speed, and visibility.
+- Added a **board refresh** control for manually retrying weather requests.
+- Weather and air-quality requests now fail independently, so an unavailable AQI provider does not hide valid weather data.
+- Saved locations are validated on startup to recover safely from corrupted or legacy `localStorage` data.
+- Location matching now uses coordinates rather than city names, avoiding false matches between cities with the same name.
+- Search responses ignore stale requests, so an older query cannot overwrite newer results.
+- Detail-panel requests ignore stale responses when another city or unit refresh is opened.
+- The 7-day outlook now includes **today** and six following dates.
+- Fixed hourly forecast time formatting and visibility display.
+- Added keyboard support and safer text rendering for search and saved-location content.
+- Improved mobile layout and control sizing.
+
 ## 🛠️ Tech Stack & APIs
 
 - **Core:** HTML5, CSS3 (Vanilla), JavaScript (Vanilla)
